@@ -10,6 +10,7 @@ For more technical informations : [documentation](./project.md)
 
 - [Installation](#installation)
 - [Sequences](#sequences)
+    - [autoRemoveFolder](#autoremovefolder)
     - [clean_outputs](#clean_outputs)
     - [ctx_server_set](#ctx_server_set)
     - [demo_export_data_to_sheet](#demo_export_data_to_sheet)
@@ -58,6 +59,8 @@ For more technical informations : [documentation](./project.md)
 
 
 ## Sequences
+
+### autoRemoveFolder
 
 ### clean_outputs
 
