@@ -287,13 +287,39 @@ responseTimeout: 120
     
     		return tb_styles;
     	}
+    
+    	function base64ImageToUri(base64Value, mimeType) {
+    		var imageExt = String(mimeType).toLowerCase().replace(/^image\//, "").replace("jpeg", "jpg").replace("svg+xml", "svg");
+    		var imageBytes = java.util.Base64.getMimeDecoder().decode(new java.lang.String(base64Value));
+    		var imageFile = File.createTempFile("img_", "." + imageExt);
+    		var imageStream = new java.io.FileOutputStream(imageFile);
+    		try {
+    			imageStream.write(imageBytes);
+    		} finally {
+    			imageStream.close();
+    		}
+    		context.addFileToDeleteAtEndOfSession(imageFile);
+    		return imageFile.toURI();
+    	}
     	
     	function processTagReplacement(fdoc, tag, item)
     	{
     		switch (tag.type) 
     		{
     			case "image":
-    				item.replaceWith(new File(get_full_path(tag.value)).toURI());
+    				var imageValue = tag.value == null ? "" : String(tag.value);
+    				var imageMime = tag.mimeType ? String(tag.mimeType) : null;
+    				var dataUriMatch = /^data:(image\/[a-z0-9.+\-]+);base64,/i.exec(imageValue);
+    				if (dataUriMatch) {
+    					imageMime = dataUriMatch[1];
+    					imageValue = imageValue.substring(dataUriMatch[0].length);
+    				}
+    				if (imageMime) {
+    					log.debug("Inserting base64 image (" + imageMime + ")");
+    					item.replaceWith(base64ImageToUri(imageValue, imageMime));
+    				} else {
+    					item.replaceWith(new File(get_full_path(imageValue)).toURI());
+    				}
     				break;
     			case "tablet":
     				var doc_table_template = TextDocument.loadDocument(get_full_path(table_template_file));
@@ -503,8 +529,11 @@ responseTimeout: 120
     			            // l''acces par propriete (arrayValues[j].xxx) est deja prouve
     			            // fonctionnel dans ce code, contrairement a un for...in dont le
     			            // comportement depend de la nature exacte de l''objet cote Rhino.
-    			            merges: arrayValues[j].merges
+    			            merges: arrayValues[j].merges,
     			            // ===== FIN UPSTREAM 1.11.5 #3 =====
+    			            mimeType: arrayValues[j].mimeType,
+    			            width: arrayValues[j].width,
+    			            height: arrayValues[j].height
     			        };
     			        var sub_nav = new TextNavigation(
     			            java.util.regex.Pattern.quote(tempMarkers[j]), fdoc
