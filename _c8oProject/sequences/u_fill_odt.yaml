@@ -424,6 +424,8 @@ responseTimeout: 120
     				// largeur disponible estimee : colonnes de largeur egale, moins les marges de cellule
     				var maxWidthPt = MAX_IMAGE_WIDTH_PT * colspan / cols - 6;
     				insertInlineImage(paragraph, paragraph, img.before ? paragraph.getFirstChild() : null, img, maxWidthPt);
+                                    // Let the ODT reader render the paragraph with the inline image.
+                                    cellElement.removeAttributeNS("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "string-value");
     			} catch (e) {
     				log.error("Image in cell " + img.row + "-" + img.col + " failed: " + e);
     			}
