@@ -99,6 +99,7 @@ responseTimeout: 120
     	org.odftoolkit.odfdom.dom.style.props,
     	org.odftoolkit.simple.text.Span,
     	Packages.org.odftoolkit.simple.draw.Image,
+    	Packages.org.odftoolkit.simple.text.Paragraph,
     	Packages.org.odftoolkit.simple.table.Table,
     	Packages.org.odftoolkit.simple.table.Cell,
     	Packages.org.odftoolkit.simple.style.Font,
@@ -302,24 +303,147 @@ responseTimeout: 120
     		return imageFile.toURI();
     	}
     	
+    	var MAX_IMAGE_WIDTH_PT = 480;
+    
+    	function getImageUri(img) {
+    		var imageValue = img.value == null ? "" : String(img.value);
+    		var imageMime = img.mimeType ? String(img.mimeType) : null;
+    		var dataUriMatch = /^data:(image\/[a-z0-9.+\-]+);base64,/i.exec(imageValue);
+    		if (dataUriMatch) {
+    			imageMime = dataUriMatch[1];
+    			imageValue = imageValue.substring(dataUriMatch[0].length);
+    		}
+    		if (imageMime) {
+    			log.debug("Inserting base64 image (" + imageMime + ")");
+    			return base64ImageToUri(imageValue, imageMime);
+    		}
+    		return new File(get_full_path(imageValue)).toURI();
+    	}
+    
+    	// Taille = celle definie dans TinyMCE (width/height), sinon les pixels reels du fichier.
+    	// Conversion a 96 dpi (1px = 0.75pt), sans tenir compte du DPI enregistre dans le fichier.
+    	function setImageSize(frame, img, imageUri, maxWidthPt) {
+    		var SVG_NS = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
+    		var width = img.width ? Number(img.width) : 0;
+    		var height = img.height ? Number(img.height) : 0;
+    		if (!width || !height) {
+    			var bitmap = javax.imageio.ImageIO.read(new File(imageUri));
+    			if (bitmap == null) {
+    				log.warn("Unknown image size (unsupported format), library default size kept");
+    				return;
+    			}
+    			if (width) {
+    				height = width * bitmap.getHeight() / bitmap.getWidth();
+    			} else if (height) {
+    				width = height * bitmap.getWidth() / bitmap.getHeight();
+    			} else {
+    				width = bitmap.getWidth();
+    				height = bitmap.getHeight();
+    			}
+    		}
+    		var widthPt = width * 0.75;
+    		var heightPt = height * 0.75;
+    		if (widthPt > maxWidthPt) {
+    			heightPt = heightPt * maxWidthPt / widthPt;
+    			widthPt = maxWidthPt;
+    		}
+    		frame.setAttributeNS(SVG_NS, "svg:width", widthPt.toFixed(2) + "pt");
+    		frame.setAttributeNS(SVG_NS, "svg:height", heightPt.toFixed(2) + "pt");
+    	}
+    
+    	// Cree l''image dans le paragraphe, puis place son cadre dans "container" avant "beforeNode"
+    	// (beforeNode = null : a la fin).
+    	function insertInlineImage(paragraphElement, container, beforeNode, img, maxWidthPt) {
+    		var TEXT_NS = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
+    		var SVG_NS = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
+    		var imageUri = getImageUri(img);
+    		var image = Image.newImage(Paragraph.getInstanceof(paragraphElement), imageUri);
+    		var frame = image.getOdfElement().getParentNode();
+    		container.insertBefore(frame, beforeNode);
+    		frame.setAttributeNS(TEXT_NS, "text:anchor-type", "as-char");
+    		frame.removeAttributeNS(SVG_NS, "x");
+    		frame.removeAttributeNS(SVG_NS, "y");
+    		setImageSize(frame, img, imageUri, maxWidthPt);
+    	}
+    
+    	// Cherche le noeud texte qui contient le marqueur
+    	function findTextNode(node, marker) {
+    		if (node.getNodeType() == 3) {
+    			return String(node.getNodeValue()).indexOf(marker) >= 0 ? node : null;
+    		}
+    		for (var child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
+    			var found = findTextNode(child, marker);
+    			if (found != null) return found;
+    		}
+    		return null;
+    	}
+    
+    	// Remplace le marqueur par l''image, sans passer par les remplacements de texte de la librairie.
+    	// A appeler APRES tous les autres remplacements du "array".
+    	function insertImageAtMarker(fdoc, marker, img) {
+    		var textNode = findTextNode(fdoc.getContentRoot(), marker);
+    		if (textNode == null) {
+    			textNode = findTextNode(fdoc.getStylesDom().getDocumentElement(), marker); // en-tete / pied de page
+    		}
+    		if (textNode == null) {
+    			log.error("Image marker not found: " + marker);
+    			return;
+    		}
+    		var markerNode = textNode.splitText(String(textNode.getNodeValue()).indexOf(marker));
+    		markerNode.splitText(marker.length);
+    		var container = markerNode.getParentNode();
+    		var paragraph = container;
+    		while (String(paragraph.getLocalName()) != "p" && String(paragraph.getLocalName()) != "h") {
+    			paragraph = paragraph.getParentNode();
+    		}
+    		insertInlineImage(paragraph, container, markerNode, img, MAX_IMAGE_WIDTH_PT);
+    		container.removeChild(markerNode);
+    		log.debug("Image inserted at " + marker);
+    	}
+    
+    	// Ajoute les images d''un tableau (propriete "images" du tag) dans leurs cellules.
+    	function insertTableImages(table, images, cols, merges) {
+    		for (var i = 0; i < images.length; i++) {
+    			var img = images[i];
+    			try {
+    				var cellElement = table.getCellByPosition(img.col, img.row).getOdfElement();
+    				var paragraph = null;
+    				for (var node = cellElement.getFirstChild(); node != null; node = node.getNextSibling()) {
+    					if (String(node.getLocalName()) == "p") {
+    						paragraph = node;
+    						if (img.before) break; // premier paragraphe, sinon le dernier
+    					}
+    				}
+    				if (paragraph == null) {
+    					paragraph = cellElement.newTextPElement();
+    				}
+    				var colspan = 1;
+    				for (var m = 0; merges && m < merges.length; m++) {
+    					if (merges[m].row == img.row && merges[m].col == img.col) colspan = merges[m].colspan;
+    				}
+    				// largeur disponible estimee : colonnes de largeur egale, moins les marges de cellule
+    				var maxWidthPt = MAX_IMAGE_WIDTH_PT * colspan / cols - 6;
+    				insertInlineImage(paragraph, paragraph, img.before ? paragraph.getFirstChild() : null, img, maxWidthPt);
+                                    // Let the ODT reader render the paragraph with the inline image.
+                                    cellElement.removeAttributeNS("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "string-value");
+    			} catch (e) {
+    				log.error("Image in cell " + img.row + "-" + img.col + " failed: " + e);
+    			}
+    		}
+    	}
+    
     	function processTagReplacement(fdoc, tag, item)
     	{
     		switch (tag.type) 
     		{
     			case "image":
-    				var imageValue = tag.value == null ? "" : String(tag.value);
-    				var imageMime = tag.mimeType ? String(tag.mimeType) : null;
-    				var dataUriMatch = /^data:(image\/[a-z0-9.+\-]+);base64,/i.exec(imageValue);
-    				if (dataUriMatch) {
-    					imageMime = dataUriMatch[1];
-    					imageValue = imageValue.substring(dataUriMatch[0].length);
+    				var holder = Span.newSpan(item).getOdfElement();
+    				holder.setTextContent("");
+    				var parent = holder.getParentNode();
+    				while (String(parent.getLocalName()) != "p" && String(parent.getLocalName()) != "h") {
+    					parent = parent.getParentNode();
     				}
-    				if (imageMime) {
-    					log.debug("Inserting base64 image (" + imageMime + ")");
-    					item.replaceWith(base64ImageToUri(imageValue, imageMime));
-    				} else {
-    					item.replaceWith(new File(get_full_path(imageValue)).toURI());
-    				}
+    				insertInlineImage(parent, holder, null, tag, MAX_IMAGE_WIDTH_PT);
     				break;
     			case "tablet":
     				var doc_table_template = TextDocument.loadDocument(get_full_path(table_template_file));
@@ -488,8 +612,11 @@ responseTimeout: 120
     					//odfTableStyle.setProperty(OdfTableProperties.BreakAfter, "page");
     					odfTableStyle.setProperty(OdfTableProperties.KeepWithNext, "false");
     					// UPSTREAM 1.11.5 #1 (suite) : avant 1.11.5 = fdoc.getTableByName("table1")
-    					item.replaceWith(fdoc.getTableByName(uniqueTableName));
+    					var insertedTable = item.replaceWith(fdoc.getTableByName(uniqueTableName));
     					table1.remove();
+    					if (tag.images && tag.images.length > 0) {
+    						insertTableImages(insertedTable, tag.images, cols, tag.merges);
+    					}
     				}
     				break;
     			case "span":
@@ -507,40 +634,53 @@ responseTimeout: 120
     			    }
     			    item.replaceWith(tempMarkers.join(""));
     			    
-    			    for (var j = 0; j < arrayValues.length; j++) {
-    			        var subTag = {
-    			            tag: tempMarkers[j],
-    			            type: arrayValues[j].type,
-    			            value: arrayValues[j].value,
-    			            style: arrayValues[j].style,
-    			            // ===== UPSTREAM 1.11.5 #3 : propagation de "merges" =====
-    			            // AVANT 1.11.5 : cette ligne n''existe pas (subTag s''arrete a "style").
-    			            //
-    			            // POURQUOI : subTag est reconstruit champ par champ, donc TOUTE
-    			            // propriete du sous-tag autre que tag/type/value/style est perdue
-    			            // avant l''appel recursif a processTagReplacement(). Pour un tableau
-    			            // imbrique dans un tag de type "array" (cas d''usage principal :
-    			            // contenu riche melangeant texte et tableaux sous un seul marqueur),
-    			            // tag.merges arrivait donc toujours a undefined dans le case "table"
-    			            // -> l''evolution #2 restait sans effet, sans aucune erreur visible.
-    			            //
-    			            // Une copie generique des proprietes serait plus robuste pour de
-    			            // futures extensions, mais la copie explicite est retenue ici car
-    			            // l''acces par propriete (arrayValues[j].xxx) est deja prouve
-    			            // fonctionnel dans ce code, contrairement a un for...in dont le
-    			            // comportement depend de la nature exacte de l''objet cote Rhino.
-    			            merges: arrayValues[j].merges,
-    			            // ===== FIN UPSTREAM 1.11.5 #3 =====
-    			            mimeType: arrayValues[j].mimeType,
-    			            width: arrayValues[j].width,
-    			            height: arrayValues[j].height
-    			        };
-    			        var sub_nav = new TextNavigation(
-    			            java.util.regex.Pattern.quote(tempMarkers[j]), fdoc
-    			        );
-    			        while (sub_nav.hasNext()) {
-    			            var subItem = sub_nav.nextSelection();
-    			            processTagReplacement(fdoc, subTag, subItem);
+    			    for (var pass = 0; pass < 2; pass++) {
+    			        for (var j = 0; j < arrayValues.length; j++) {
+    			            var type = String(arrayValues[j].type);
+    			            var isTable = type == "table" || type == "tableh" || type == "tablet";
+    			            if (isTable != (pass == 0)) continue;
+    			            if (type == "image") continue;
+    
+        			        var subTag = {
+        			            tag: tempMarkers[j],
+        			            type: arrayValues[j].type,
+        			            value: arrayValues[j].value,
+        			            style: arrayValues[j].style,
+        			            // ===== UPSTREAM 1.11.5 #3 : propagation de "merges" =====
+        			            // AVANT 1.11.5 : cette ligne n''existe pas (subTag s''arrete a "style").
+        			            //
+        			            // POURQUOI : subTag est reconstruit champ par champ, donc TOUTE
+        			            // propriete du sous-tag autre que tag/type/value/style est perdue
+        			            // avant l''appel recursif a processTagReplacement(). Pour un tableau
+        			            // imbrique dans un tag de type "array" (cas d''usage principal :
+        			            // contenu riche melangeant texte et tableaux sous un seul marqueur),
+        			            // tag.merges arrivait donc toujours a undefined dans le case "table"
+        			            // -> l''evolution #2 restait sans effet, sans aucune erreur visible.
+        			            //
+        			            // Une copie generique des proprietes serait plus robuste pour de
+        			            // futures extensions, mais la copie explicite est retenue ici car
+        			            // l''acces par propriete (arrayValues[j].xxx) est deja prouve
+        			            // fonctionnel dans ce code, contrairement a un for...in dont le
+        			            // comportement depend de la nature exacte de l''objet cote Rhino.
+        			            merges: arrayValues[j].merges,
+        			            images: arrayValues[j].images,
+        			            // ===== FIN UPSTREAM 1.11.5 #3 =====
+        			            mimeType: arrayValues[j].mimeType,
+        			            width: arrayValues[j].width,
+        			            height: arrayValues[j].height
+        			        };
+        			        var sub_nav = new TextNavigation(
+        			            java.util.regex.Pattern.quote(tempMarkers[j]), fdoc
+        			        );
+        			        while (sub_nav.hasNext()) {
+        			            var subItem = sub_nav.nextSelection();
+        			            processTagReplacement(fdoc, subTag, subItem);
+        			        }
+    			        }
+    			    }
+    			    for (var k = 0; k < arrayValues.length; k++) {
+    			        if (String(arrayValues[k].type) == "image") {
+    			            insertImageAtMarker(fdoc, tempMarkers[k], arrayValues[k]);
     			        }
     			    }
     				break;	
@@ -687,6 +827,68 @@ responseTimeout: 120
   ↓input_filename [variables.TestCaseVariable-1782379173164]: 
     required: true
     value: .//templates/odf/template.odt
+↓Test_Case_marker_array1 [core.TestCase]: 
+  ↓markers [variables.TestCaseVariable-1796740987770]: 
+    value: |
+      '[
+        { "tag": "__c8o_date", "type": "string", "value": "8 décembre 2026" },
+        { "tag": "__c8o_objet", "type": "string", "value": "Test PR #4" },
+        { "tag": "__c8o_signature", "type": "string", "value": "" },
+        {
+          "tag": "__c8o_texte",
+          "type": "array",
+          "value": [
+            { "type": "string", "value": "Avant l’image [" },
+            {
+              "type": "image",
+              "mimeType": "image/png",
+              "width": 120,
+              "height": 60,
+              "value": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAYAAABpYH0BAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABtSURBVGhD7dChAQAgDMCw/f/08DiojYip7OzM8m/uwBsDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwOjA9fT6GmbSXxbAAAAAElFTkSuQmCC"
+            },
+            { "type": "string", "value": "] après l’image." },
+            { "type": "newline" },
+            {
+              "type": "tableh",
+              "value": [
+                ["Tableau 1", "Quantité"],
+                ["Article A", "2"],
+                ["Article B", "3"]
+              ]
+            },
+            { "type": "newline" },
+            {
+              "type": "tableh",
+              "value": [
+                ["Tableau 2", "Détail"],
+                ["Image dans la cellule fusionnée", ""],
+                ["Fin du tableau", "OK"]
+              ],
+              "merges": [
+                { "row": 1, "col": 0, "rowspan": 1, "colspan": 2 }
+              ],
+              "images": [
+                {
+                  "row": 1,
+                  "col": 0,
+                  "before": true,
+                  "width": 60,
+                  "height": 30,
+                  "value": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAYAAABpYH0BAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABtSURBVGhD7dChAQAgDMCw/f/08DiojYip7OzM8m/uwBsDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwOjA9fT6GmbSXxbAAAAAElFTkSuQmCC"
+                }
+              ]
+            }
+          ]
+        }
+      ]'
+  ↓output_filename [variables.TestCaseVariable-1796740987773]: 
+    required: true
+    value: .//outputs/test_pr4_images.odt
+  ↓input_filename [variables.TestCaseVariable-1796740987776]: 
+    required: true
+    value: .//templates/odf/template.odt
+  ↓break_before [variables.TestCaseVariable-1796741077117]: 
+    value: auto
 ↓Test_Case_marker_img [core.TestCase]: 
   ↓output_filename [variables.TestCaseVariable-1739973840643]: 
     required: true
