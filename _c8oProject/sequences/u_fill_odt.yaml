@@ -827,6 +827,68 @@ responseTimeout: 120
   ↓input_filename [variables.TestCaseVariable-1782379173164]: 
     required: true
     value: .//templates/odf/template.odt
+↓Test_Case_marker_array1 [core.TestCase]:
+  ↓markers [variables.TestCaseVariable-1796740987770]:
+    value: |
+      '[
+        { "tag": "__c8o_date", "type": "string", "value": "8 décembre 2026" },
+        { "tag": "__c8o_objet", "type": "string", "value": "Test PR #4" },
+        { "tag": "__c8o_signature", "type": "string", "value": "" },
+        {
+          "tag": "__c8o_texte",
+          "type": "array",
+          "value": [
+            { "type": "string", "value": "Avant l’image [" },
+            {
+              "type": "image",
+              "mimeType": "image/png",
+              "width": 120,
+              "height": 60,
+              "value": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAYAAABpYH0BAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABtSURBVGhD7dChAQAgDMCw/f/08DiojYip7OzM8m/uwBsDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwOjA9fT6GmbSXxbAAAAAElFTkSuQmCC"
+            },
+            { "type": "string", "value": "] après l’image." },
+            { "type": "newline" },
+            {
+              "type": "tableh",
+              "value": [
+                ["Tableau 1", "Quantité"],
+                ["Article A", "2"],
+                ["Article B", "3"]
+              ]
+            },
+            { "type": "newline" },
+            {
+              "type": "tableh",
+              "value": [
+                ["Tableau 2", "Détail"],
+                ["Image dans la cellule fusionnée", ""],
+                ["Fin du tableau", "OK"]
+              ],
+              "merges": [
+                { "row": 1, "col": 0, "rowspan": 1, "colspan": 2 }
+              ],
+              "images": [
+                {
+                  "row": 1,
+                  "col": 0,
+                  "before": true,
+                  "width": 60,
+                  "height": 30,
+                  "value": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAYAAABpYH0BAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABtSURBVGhD7dChAQAgDMCw/f/08DiojYip7OzM8m/uwBsDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwMjAyMDIwOjA9fT6GmbSXxbAAAAAElFTkSuQmCC"
+                }
+              ]
+            }
+          ]
+        }
+      ]'
+  ↓output_filename [variables.TestCaseVariable-1796740987773]:
+    required: true
+    value: .//outputs/test_pr4_images.odt
+  ↓input_filename [variables.TestCaseVariable-1796740987776]:
+    required: true
+    value: .//templates/odf/template.odt
+  ↓break_before [variables.TestCaseVariable-1796741077117]:
+    value: auto
 ↓Test_Case_marker_img [core.TestCase]: 
   ↓output_filename [variables.TestCaseVariable-1739973840643]: 
     required: true
