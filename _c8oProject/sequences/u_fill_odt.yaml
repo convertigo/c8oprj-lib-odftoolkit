@@ -827,8 +827,8 @@ responseTimeout: 120
   ↓input_filename [variables.TestCaseVariable-1782379173164]: 
     required: true
     value: .//templates/odf/template.odt
-↓Test_Case_marker_array1 [core.TestCase]:
-  ↓markers [variables.TestCaseVariable-1796740987770]:
+↓Test_Case_marker_array1 [core.TestCase]: 
+  ↓markers [variables.TestCaseVariable-1796740987770]: 
     value: |
       '[
         { "tag": "__c8o_date", "type": "string", "value": "8 décembre 2026" },
@@ -881,13 +881,13 @@ responseTimeout: 120
           ]
         }
       ]'
-  ↓output_filename [variables.TestCaseVariable-1796740987773]:
+  ↓output_filename [variables.TestCaseVariable-1796740987773]: 
     required: true
     value: .//outputs/test_pr4_images.odt
-  ↓input_filename [variables.TestCaseVariable-1796740987776]:
+  ↓input_filename [variables.TestCaseVariable-1796740987776]: 
     required: true
     value: .//templates/odf/template.odt
-  ↓break_before [variables.TestCaseVariable-1796741077117]:
+  ↓break_before [variables.TestCaseVariable-1796741077117]: 
     value: auto
 ↓Test_Case_marker_img [core.TestCase]: 
   ↓output_filename [variables.TestCaseVariable-1739973840643]: 
